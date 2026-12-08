@@ -1,3 +1,4 @@
+
 import { Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
@@ -6,30 +7,27 @@ import { BrandLogo } from '@/components/layout/BrandLogo';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/FormControls';
-import { useCivicStore } from '@/hooks/useCivicStore';
+import { firebaseAuthService } from '@/services/firebase/authService';
+import { firestoreService } from '@/services/firebase/firestoreService';
 import type { UserRole } from '@/types/complaint';
 import { cn } from '@/utils/cn';
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { loginDemoUser } = useCivicStore();
 
   const [role, setRole] = useState<UserRole>('citizen');
-  const [email, setEmail] = useState('elena.rostova@civicmail.org');
-  const [password, setPassword] = useState('civicpulse-demo');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleRolePick = (nextRole: UserRole) => {
     setRole(nextRole);
-    setEmail(
-      nextRole === 'admin' ? 'm.vance@cityops.gov' : 'elena.rostova@civicmail.org',
-    );
     setError(null);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -37,17 +35,60 @@ export function LoginPage() {
       setError('Please enter a valid email address.');
       return;
     }
-    if (password.trim().length < 6) {
+
+    if (password.length < 6) {
       setError('Password must be at least 6 characters.');
       return;
     }
 
     setSubmitting(true);
-    window.setTimeout(() => {
-      loginDemoUser(email, role);
+
+    try {
+      const credential = await firebaseAuthService.signIn({
+        email: email.trim(),
+        password,
+      });
+
+      const profile = await firestoreService.getUserProfile(
+        credential.user.uid,
+      );
+
+      if (!profile) {
+        await firebaseAuthService.signOutUser();
+        setError('Your user profile was not found. Please contact support.');
+        return;
+      }
+
+      if (profile.role !== role) {
+        await firebaseAuthService.signOutUser();
+        setError(
+          `This account does not have the ${role === 'admin' ? 'Municipal Admin' : 'Citizen'} role.`,
+        );
+        return;
+      }
+
+      navigate(profile.role === 'admin' ? '/admin' : '/dashboard');
+    } catch (err) {
+      const errorCode = (err as { code?: string })?.code;
+
+      if (
+        errorCode === 'auth/invalid-credential' ||
+        errorCode === 'auth/user-not-found' ||
+        errorCode === 'auth/wrong-password'
+      ) {
+        setError('Incorrect email or password. Please try again.');
+      } else if (errorCode === 'auth/too-many-requests') {
+        setError('Too many attempts. Please try again later.');
+      } else if (errorCode === 'permission-denied') {
+        setError('Unable to access your profile. Please check Firestore security rules.');
+      } else {
+        setError(
+          err instanceof Error ? err.message : 'Sign in failed. Please try again.',
+        );
+      }
+    } finally {
       setSubmitting(false);
-      navigate(role === 'admin' ? '/admin' : '/dashboard');
-    }, 300);
+    }
   };
 
   return (
@@ -56,7 +97,6 @@ export function LoginPage() {
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-12 sm:px-6">
         <div className="grid w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid-cols-12">
-          {/* Left Navy Brand Panel */}
           <div className="bg-[#172554] p-8 text-white lg:col-span-5 flex flex-col justify-between">
             <div className="space-y-6">
               <BrandLogo to="/" theme="dark" subtitle="Unified Civic Access" />
@@ -72,22 +112,22 @@ export function LoginPage() {
             </div>
 
             <div className="mt-8 rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs text-slate-300 space-y-2">
-              <p className="font-semibold text-blue-400">Phase 2 Preview Mode</p>
+              <p className="font-semibold text-blue-400">Firebase Authentication</p>
               <p>
-                Authentication uses local preview state. Firebase Auth will power
-                live credentials in Phase 3.
+                Your account is securely authenticated using Firebase.
+                Access is determined by your registered account role.
               </p>
             </div>
           </div>
 
-          {/* Right Form Panel */}
           <div className="p-8 sm:p-10 lg:col-span-7">
-            <h2 className="text-xl font-bold text-slate-900">Sign in to your account</h2>
+            <h2 className="text-xl font-bold text-slate-900">
+              Sign in to your account
+            </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Select a workspace role or enter your credentials below.
+              Select your workspace and enter your registered credentials.
             </p>
 
-            {/* Role Toggle */}
             <div className="mt-6 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
@@ -102,6 +142,7 @@ export function LoginPage() {
                 <User className="h-4 w-4 text-blue-600" aria-hidden="true" />
                 Citizen
               </button>
+
               <button
                 type="button"
                 onClick={() => handleRolePick('admin')}

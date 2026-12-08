@@ -1,3 +1,4 @@
+console.log('FIREBASE FILE LOADED'); 
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import type { FirebaseApp, FirebaseOptions } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
@@ -40,6 +41,13 @@ export function getMissingFirebaseEnvKeys(): string[] {
     return typeof value !== 'string' || value.trim().length === 0;
   });
 }
+
+console.log('Firebase config check:', {
+  apiKeyLoaded: Boolean(import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomainLoaded: Boolean(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  projectIdLoaded: Boolean(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  appIdLoaded: Boolean(import.meta.env.VITE_FIREBASE_APP_ID),
+});
 
 /**
  * True when all required Firebase environment variables are present.

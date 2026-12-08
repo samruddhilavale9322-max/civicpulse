@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CivicStoreContext } from '@/hooks/civicContext';
+import { firebaseAuthService } from '@/services/firebase/authService';
+import { firestoreService } from '@/services/firebase/firestoreService';
 import {
   DEMO_ADMIN_USER,
   DEMO_CITIZEN_USER,
@@ -31,66 +33,99 @@ export function CivicStoreProvider({ children }: CivicStoreProviderProps) {
     INITIAL_NOTIFICATIONS,
   );
 
-  const createComplaint = useCallback(
-    (input: CreateComplaintInput): Complaint => {
-      const now = new Date().toISOString();
-      const nextNum = 1043 + complaints.length - INITIAL_COMPLAINTS.length;
-      const trackingCode = `CP-${nextNum}`;
-      const newComplaint: Complaint = {
-        id: `cp-2026-${nextNum}`,
+  const createComplaint: (
+  input: CreateComplaintInput,
+) => Promise<Complaint> = useCallback(
+  async (input: CreateComplaintInput): Promise<Complaint> =>  {
+    const authUser = firebaseAuthService.getCurrentAuthUser();
+
+    if (!authUser) {
+      throw new Error('Please log in before submitting a complaint.');
+    }
+
+    const now = new Date().toISOString();
+    const nextNum = 1043 + complaints.length - INITIAL_COMPLAINTS.length;
+    const trackingCode = `CP-${nextNum}`;
+    const reporterName = authUser.displayName || currentUser.name;
+
+    // Save the complaint permanently in Firestore.
+    // Photo previews remain local because Firebase Storage is not enabled.
+    const complaintId = await firestoreService.createComplaint(
+      {
         trackingCode,
         title: input.title.trim(),
         description: input.description.trim(),
         category: input.category,
         priority: input.priority,
-        status: 'submitted',
         location: {
           address: input.address.trim(),
           ward: input.ward,
           landmark: input.landmark?.trim() || undefined,
-          coordinatesLabel: input.coordinatesLabel,
-          mapX: input.mapX,
-          mapY: input.mapY,
         },
-        reporterId: currentUser.id,
-        reporterName: currentUser.name,
+        reporterId: authUser.uid,
+        reporterName,
         assignedDepartment: CATEGORY_META[input.category].department,
-        upvotes: 1,
-        upvotedByCurrentUser: true,
-        slaHoursRemaining: input.priority === 'critical' ? 8 : 24,
-        attachments: input.attachments,
-        createdAt: now,
-        updatedAt: now,
-        timeline: [
-          {
-            id: `tl-${Date.now()}`,
-            status: 'submitted',
-            title: 'Issue submitted by resident',
-            description: `Assigned automatically to ${CATEGORY_META[input.category].department} triage queue.`,
-            actor: currentUser.name,
-            timestamp: now,
-          },
-        ],
-        comments: [],
-      };
+        imageUrls: [],
+      },
+      reporterName,
+    );
 
-      setComplaints((prev) => [newComplaint, ...prev]);
-      setNotifications((prev) => [
+    const newComplaint: Complaint = {
+      id: complaintId,
+      trackingCode,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      category: input.category,
+      priority: input.priority,
+      status: 'submitted',
+      location: {
+        address: input.address.trim(),
+        ward: input.ward,
+        landmark: input.landmark?.trim() || undefined,
+        coordinatesLabel: input.coordinatesLabel,
+        mapX: input.mapX,
+        mapY: input.mapY,
+      },
+      reporterId: authUser.uid,
+      reporterName,
+      assignedDepartment: CATEGORY_META[input.category].department,
+      upvotes: 1,
+      upvotedByCurrentUser: true,
+      slaHoursRemaining: input.priority === 'critical' ? 8 : 24,
+      attachments: input.attachments,
+      createdAt: now,
+      updatedAt: now,
+      timeline: [
         {
-          id: `notif-${Date.now()}`,
-          title: `Report Logged — ${trackingCode}`,
-          message: `${newComplaint.title} has entered triage.`,
+          id: `tl-${Date.now()}`,
+          status: 'submitted',
+          title: 'Issue submitted by resident',
+          description: `Assigned automatically to ${CATEGORY_META[input.category].department} triage queue.`,
+          actor: reporterName,
           timestamp: now,
-          read: false,
-          complaintId: newComplaint.id,
         },
-        ...prev,
-      ]);
+      ],
+      comments: [],
+    };
 
-      return newComplaint;
-    },
-    [complaints.length, currentUser.id, currentUser.name],
-  );
+    setComplaints((prev) => [newComplaint, ...prev]);
+
+    setNotifications((prev) => [
+      {
+        id: `notif-${Date.now()}`,
+        title: `Report Logged — ${trackingCode}`,
+        message: `${newComplaint.title} has entered triage.`,
+        timestamp: now,
+        read: false,
+        complaintId,
+      },
+      ...prev,
+    ]);
+
+    return newComplaint;
+  },
+  [complaints.length, currentUser.name],
+);
 
   const updateComplaintStatus = useCallback(
     (complaintId: string, status: ComplaintStatus, note?: string) => {

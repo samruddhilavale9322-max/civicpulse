@@ -93,43 +93,53 @@ export function ReportIssuePage() {
     setCoordinatesLabel(preset.coordinatesLabel);
     setPinCoords({ x: preset.mapX, y: preset.mapY });
   };
+   
+const handleSubmit = async (e: FormEvent) => {
+  e.preventDefault();
+  setError(null);
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
+  if (title.trim().length < 8) {
+    setError('Please enter a clear issue title (at least 8 characters).');
+    return;
+  }
+  if (address.trim().length < 5) {
+    setError('Please enter the street address or intersection.');
+    return;
+  }
+  if (description.trim().length < 20) {
+    setError('Please provide at least 20 characters describing the issue.');
+    return;
+  }
 
-    if (title.trim().length < 8) {
-      setError('Please enter a clear issue title (at least 8 characters).');
-      return;
-    }
-    if (address.trim().length < 5) {
-      setError('Please enter the street address or intersection.');
-      return;
-    }
-    if (description.trim().length < 20) {
-      setError('Please provide at least 20 characters describing the issue.');
-      return;
-    }
+  setSubmitting(true);
 
-    setSubmitting(true);
-    window.setTimeout(() => {
-      const created = createComplaint({
-        title,
-        description,
-        category,
-        priority,
-        address,
-        ward,
-        landmark,
-        coordinatesLabel,
-        mapX: pinCoords.x,
-        mapY: pinCoords.y,
-        attachments,
-      });
-      setSubmitting(false);
-      navigate(`/complaints/${created.id}`);
-    }, 300);
-  };
+  try {
+    const created = await createComplaint({
+      title,
+      description,
+      category,
+      priority,
+      address,
+      ward,
+      landmark,
+      coordinatesLabel,
+      mapX: pinCoords.x,
+      mapY: pinCoords.y,
+      attachments,
+    });
+
+    navigate(`/complaints/${created.id}`);
+  } catch (err) {
+    console.error('Complaint submission failed:', err);
+    setError(
+      err instanceof Error
+        ? err.message
+        : 'Unable to submit complaint. Please try again.',
+    );
+  } finally {
+    setSubmitting(false);
+  }
+};
 
   return (
     <DashboardShell

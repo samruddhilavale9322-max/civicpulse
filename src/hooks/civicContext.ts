@@ -13,7 +13,7 @@ export interface CivicStoreContextValue {
   currentUser: DemoUser;
   notifications: NotificationItem[];
   unreadCount: number;
-  createComplaint: (input: CreateComplaintInput) => Complaint;
+  createComplaint: (input: CreateComplaintInput) => Promise<Complaint>;
   updateComplaintStatus: (
     complaintId: string,
     status: ComplaintStatus,
