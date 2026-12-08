@@ -1,0 +1,79 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isValidStatus(status) {
+      return status in ['submitted', 'in_review', 'in_progress', 'resolved', 'rejected'];
+    }
+
+    // Users collection: /users/{userId}
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      // New client registrations must start as 'citizen' (admins provisioned server-side)
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role == 'citizen'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.email is string;
+
+      // Owners can edit non-privileged profile fields; admins can manage accounts
+      allow update: if isAdmin()
+        || (isOwner(userId)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.role == resource.data.role);
+
+      allow delete: if isAdmin();
+    }
+
+    // Complaints collection: /complaints/{complaintId}
+    match /complaints/{complaintId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 8
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 20;
+
+      allow update: if isAdmin()
+        || (isSignedIn()
+          // Residents may only update upvote fields on existing complaints
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['upvotes', 'upvotedBy', 'updatedAt'])
+          && request.resource.data.reporterId == resource.data.reporterId
+          && request.resource.data.status == resource.data.status);
+
+      allow delete: if isAdmin();
+    }
+
+    // Status History collection: /statusHistory/{historyId}
+    match /statusHistory/{historyId} {
+      allow read: if isSignedIn();
+
+      allow create: if (isAdmin() && isValidStatus(request.resource.data.newStatus))
+        || (isSignedIn()
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.newStatus == 'submitted');
+
+      // Audit log entries are immutable
+      allow update, delete: if false;
+    }
+  }
+}
